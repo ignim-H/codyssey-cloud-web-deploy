@@ -330,6 +330,15 @@ $ aws ec2 describe-security-group-rules (인바운드)
 
 한 번의 SSH 실행 출력이다. 원문 순서 그대로 두고, 읽기 쉽게 **접속 → 네트워크 → 서비스 → 포트 → 응답**으로 나눴다.
 
+**한 묶음 요약 (SSH · 서비스 · 포트)**
+
+| 묶음 | 확인 명령 | 결과 | 아래 절 |
+| --- | --- | --- | --- |
+| SSH 접속 | `ssh -i ~/.ssh/codyssey-web-key ubuntu@54.116.143.114`, `echo $SSH_CLIENT` | 접속 성공, 출발지 `112.166.x.x` = 22번 규칙의 `/32` | 5-1 |
+| 서비스 | `systemctl is-active nginx; systemctl is-enabled nginx` | `active` / `enabled` | 5-3 |
+| 포트 | `sudo ss -tlnp \| grep -E ':(80\|443\|22) '` | `0.0.0.0:80` nginx, `0.0.0.0:22` sshd LISTEN | 5-4 |
+| 응답 | `curl -sI http://localhost`, `curl https://example.com` | `200 OK` / `HTTP/2 200` | 5-5, 5-2 |
+
 ### 5-1. SSH 접속 확인 (누가, 어디로 들어왔나)
 
 ```text
