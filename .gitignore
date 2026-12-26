@@ -1,0 +1,11 @@
+# 키·비밀 값은 절대 올리지 않는다
+*.pem
+*.ppk
+*-key
+*-key.pub
+id_*
+.env
+*.env
+hook.env
+known_hosts
+__pycache__/
