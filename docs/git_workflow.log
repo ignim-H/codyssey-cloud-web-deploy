@@ -1,0 +1,150 @@
+$ cd ~/Documents/codyssey-cloud-web-deploy
+$ git init -b main
+Initialized empty Git repository in C:/Users/CEO/Documents/codyssey-cloud-web-deploy/.git/
+
+$ git remote add origin https://github.com/ignim-H/codyssey-cloud-web-deploy.git
+
+$ git add -- README.md .gitignore
+
+$ git commit -m Init: 프로젝트 개요 README · 키/비밀 파일 제외 .gitignore
+[main (root-commit) 05a0585] Init: 프로젝트 개요 README · 키/비밀 파일 제외 .gitignore
+ 2 files changed, 39 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100644 README.md
+
+$ git add -- iam/least-privilege-policy.json
+
+$ git commit -m Feat: 최소 권한 IAM 정책 (서울 리전 EC2·VPC·보안 그룹만, t3.micro 외 실행 거부)
+[main ae46f58] Feat: 최소 권한 IAM 정책 (서울 리전 EC2·VPC·보안 그룹만, t3.micro 외 실행 거부)
+ 1 file changed, 66 insertions(+)
+ create mode 100644 iam/least-privilege-policy.json
+
+$ git add -- infra/
+
+$ git commit -m Feat: VPC·퍼블릭 서브넷·IGW·라우팅·보안 그룹·EC2 생성/조회/정리 스크립트 (CloudShell)
+[main 0703949] Feat: VPC·퍼블릭 서브넷·IGW·라우팅·보안 그룹·EC2 생성/조회/정리 스크립트 (CloudShell)
+ 6 files changed, 107 insertions(+)
+ create mode 100644 infra/cs32_cleanup.sh
+ create mode 100644 infra/cs32_describe.sh
+ create mode 100644 infra/cs32_https_open.sh
+ create mode 100644 infra/cs32_iam_check.sh
+ create mode 100644 infra/cs32_network.sh
+ create mode 100644 infra/cs32_verify_outside.sh
+
+$ git add -- server/
+
+$ git commit -m Feat: 첫 부팅 user-data - Nginx 설치, 1-1 포트폴리오 배포, /health 응답
+[main ba25c78] Feat: 첫 부팅 user-data - Nginx 설치, 1-1 포트폴리오 배포, /health 응답
+ 2 files changed, 53 insertions(+)
+ create mode 100644 server/user-data.sh
+ create mode 100644 server/verify_inside.sh
+
+$ git checkout -b feature/docker-https
+Switched to a new branch 'feature/docker-https'
+
+$ git add -- docker/
+
+$ git commit -m Feat: (보너스) Docker 이미지로 같은 사이트 실행 - Dockerfile, nginx.conf, 실행 스크립트
+[feature/docker-https da02236] Feat: (보너스) Docker 이미지로 같은 사이트 실행 - Dockerfile, nginx.conf, 실행 스크립트
+ 4 files changed, 40 insertions(+)
+ create mode 100644 docker/Dockerfile
+ create mode 100644 docker/back_to_host.sh
+ create mode 100644 docker/nginx.conf
+ create mode 100644 docker/run_docker.sh
+
+$ git add -- https/
+
+$ git commit -m Feat: (보너스) 무료 도메인(sslip.io) + Let's Encrypt 로 HTTPS 적용 스크립트
+[feature/docker-https 78da75f] Feat: (보너스) 무료 도메인(sslip.io) + Let's Encrypt 로 HTTPS 적용 스크립트
+ 1 file changed, 25 insertions(+)
+ create mode 100644 https/enable_https.sh
+
+$ git push -u origin feature/docker-https
+To https://github.com/ignim-H/codyssey-cloud-web-deploy.git
+ * [new branch]      feature/docker-https -> feature/docker-https
+branch 'feature/docker-https' set up to track 'origin/feature/docker-https'.
+
+$ git checkout main
+Switched to branch 'main'
+
+$ git merge --no-ff feature/docker-https -m Merge: feature/docker-https 브랜치 병합 (Docker·HTTPS 보너스)
+Merge made by the 'ort' strategy.
+ docker/Dockerfile      |  6 ++++++
+ docker/back_to_host.sh |  6 ++++++
+ docker/nginx.conf      | 12 ++++++++++++
+ docker/run_docker.sh   | 16 ++++++++++++++++
+ https/enable_https.sh  | 25 +++++++++++++++++++++++++
+ 5 files changed, 65 insertions(+)
+ create mode 100644 docker/Dockerfile
+ create mode 100644 docker/back_to_host.sh
+ create mode 100644 docker/nginx.conf
+ create mode 100644 docker/run_docker.sh
+ create mode 100644 https/enable_https.sh
+
+$ git push -u origin main
+remote: 
+remote: Create a pull request for 'main' on GitHub by visiting:        
+remote:      https://github.com/ignim-H/codyssey-cloud-web-deploy/pull/new/main        
+remote: 
+To https://github.com/ignim-H/codyssey-cloud-web-deploy.git
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.
+
+$ git add -- server/verify_inside.sh
+
+$ git commit -m Feat: 인스턴스 안 확인에 SSH 출발지($SSH_CLIENT) 출력 추가 - 보안 그룹 /32 와 대조
+[main 99e28cf] Feat: 인스턴스 안 확인에 SSH 출발지($SSH_CLIENT) 출력 추가 - 보안 그룹 /32 와 대조
+ 1 file changed, 1 insertion(+)
+
+$ git add -- docker/back_to_host.sh
+
+$ git commit -m Fix: Docker 가 없을 때 컨테이너 삭제를 건너뜀 (HTTPS 를 먼저 실행한 경우)
+[main eca820c] Fix: Docker 가 없을 때 컨테이너 삭제를 건너뜀 (HTTPS 를 먼저 실행한 경우)
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+$ git add -- docs/architecture.png
+
+$ git commit -m Docs: 아키텍처 그림 (실제 자원 ID - VPC·서브넷·IGW·라우팅·보안 그룹·EC2·EIP, HTTPS·Docker 보너스)
+[main 885a5a6] Docs: 아키텍처 그림 (실제 자원 ID - VPC·서브넷·IGW·라우팅·보안 그룹·EC2·EIP, HTTPS·Docker 보너스)
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+ create mode 100644 docs/architecture.png
+
+$ git add -- docs/images
+
+$ git commit -m Docs: 바깥 접속 화면 캡처 (Edge) - 기본·/health·HTTPS·Docker
+[main 82f49ff] Docs: 바깥 접속 화면 캡처 (Edge) - 기본·/health·HTTPS·Docker
+ 6 files changed, 0 insertions(+), 0 deletions(-)
+ create mode 100644 docs/images/base-health.png
+ create mode 100644 docs/images/base-site.png
+ create mode 100644 docs/images/docker-health.png
+ create mode 100644 docs/images/docker-site.png
+ create mode 100644 docs/images/https-health.png
+ create mode 100644 docs/images/https-site.png
+
+$ git add -- docs/run-log.md
+
+$ git commit -m Docs: 실행 기록 - 최소 권한 확인·네트워크 생성·안/밖 확인·HTTPS·Docker·정리 출력 원문
+[main a11d893] Docs: 실행 기록 - 최소 권한 확인·네트워크 생성·안/밖 확인·HTTPS·Docker·정리 출력 원문
+ 1 file changed, 744 insertions(+)
+ create mode 100644 docs/run-log.md
+
+$ git add -- docs/troubleshooting.md
+
+$ git commit -m Docs: 트러블슈팅 (증상→가설→확인→조치→결과→재발 방지) - SSH 시간 초과(네트워크 변경), CloudShell 페이저, 실행 순서, 최소 권한 확인, 80번 공유
+[main a8503e8] Docs: 트러블슈팅 (증상→가설→확인→조치→결과→재발 방지) - SSH 시간 초과(네트워크 변경), CloudShell 페이저, 실행 순서, 최소 권한 확인, 80번 공유
+ 1 file changed, 81 insertions(+)
+ create mode 100644 docs/troubleshooting.md
+
+$ git add -- docs/cleanup-checklist.md
+
+$ git commit -m Docs: 정리 체크리스트 - EC2·EBS·EIP·IGW·VPC 자원표, 삭제 순서와 이유, 재조회 결과
+[main c9a999e] Docs: 정리 체크리스트 - EC2·EBS·EIP·IGW·VPC 자원표, 삭제 순서와 이유, 재조회 결과
+ 1 file changed, 52 insertions(+)
+ create mode 100644 docs/cleanup-checklist.md
+
+$ git add -- README.md
+
+$ git commit -m Docs: README 결과 요약·바깥 접속 캡처·아키텍처·보너스 화면·재현 방법
+[main 60feea5] Docs: README 결과 요약·바깥 접속 캡처·아키텍처·보너스 화면·재현 방법
+ 1 file changed, 72 insertions(+), 1 deletion(-)
+
