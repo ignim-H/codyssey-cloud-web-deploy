@@ -31,31 +31,40 @@ AWS 서울 리전에 **네트워크부터 직접** 만들고(VPC → 퍼블릭 �
 
 ## 결과 요약
 
-> **바깥에서 접속한 화면** (내 PC 의 Microsoft Edge, 2026-12-26 19:50 KST, `http://54.116.143.114/` → HTTP 200)
->
-> ![외부 브라우저 접속](docs/images/base-site.png)
->
-> `/health` (같은 시각, 바깥에서):
->
-> ![/health](docs/images/base-health.png)
-
 | 과제 항목 | 결과 | 근거 |
 | --- | --- | --- |
 | VPC · 퍼블릭 서브넷 · IGW · 라우팅 | `vpc-0add29e6a7a700edf`(10.0.0.0/16) · `subnet-01fbef774e7b9e3b9`(10.0.1.0/24, 공인 IP 자동) · `igw-0646655abfcc664ed` 연결 · `rtb-066d011c4882ed119` 에 **`0.0.0.0/0 → IGW`** | run-log 3·3-1 |
 | EC2 + Nginx | t3.micro Ubuntu 24.04, user-data 로 Nginx 설치 + 1-1 포트폴리오 배포 + `/health` | run-log 3·5 |
-| 인스턴스 안 `curl https://example.com` | **HTTP 200** (`HTTP/2 200`, IGW 경유) | run-log 5 |
-| 인스턴스 안 `curl localhost` | **HTTP/1.1 200 OK** | run-log 5 |
-| 보안 그룹 | 80 ← `0.0.0.0/0`(누구나 웹), 22 ← **내 IP /32** 만(관리), 443 ← `0.0.0.0/0`(보너스 HTTPS), 그 밖의 포트 규칙 없음. 포트별 근거·위험은 [아래](#보안-그룹-규칙--용도-허용-범위-위험) | run-log 3-1·4·7 |
+| 인스턴스 안 (SSH · 서비스 · 포트 · 응답) | SSH 출발지 = 22번 규칙 IP · nginx `active`/`enabled` · `0.0.0.0:80` LISTEN · `curl localhost` **200** · `curl https://example.com` **200** | run-log 5 |
+| 보안 그룹 | 80·443 ← `0.0.0.0/0`, 22 ← **내 IP /32** 만, 그 밖의 포트 규칙 없음 → [규칙별 위험](#보안-그룹-규칙--용도-허용-범위-위험) | run-log 3-1·4·7 |
 | 최소 권한 IAM | `deploy-user` 에 정책 1개 (서울 EC2·VPC·SG 만, t3.micro 외 거부), AdministratorAccess 없음. IAM·S3·다른 리전·t3.large **거부 확인** | run-log 1·2 |
-| 바깥 확인 — **A(브라우저)와 B(`/health`) 둘 다 선택** | A: 내 PC Edge 캡처 `base-site.png` ↔ curl `/` `200` · B: `base-health.png` ↔ curl `/health` `200` (같은 시각 10:50:04 UTC). CloudShell(다른 IP)에서도 80 `200`, 22·3306 은 막힘 | run-log 6 |
+| 바깥 확인 | **A(브라우저)와 B(`/health`) 둘 다** → [검증 방법과 증빙](#검증-방법과-증빙-한곳에) | run-log 6 |
 | 아키텍처 그림 | `docs/architecture.png` (실제 자원 ID) | 아래 |
 | 트러블슈팅 · 정리 | `docs/troubleshooting.md` (증상→가설→확인→조치→결과→재발 방지), `docs/cleanup-checklist.md` (EC2·EBS·EIP·IGW·VPC) | — |
 | (보너스) HTTPS | `https://54-116-143-114.sslip.io` **200**, http→**301**, Let's Encrypt (2027-03-26 까지, 자동 갱신) | run-log 7 |
 | (보너스) Docker | `codyssey-web:1.0` 컨테이너가 80번 응답, `/health` = `nginx-in-docker` | run-log 8 |
-| 감사 로그 (CloudTrail) | `deploy-user` 호출 137건: 쓰기 30건 모두 성공, 거부는 정책 밖 동작뿐. 만든 것 ↔ 지운 것 짝 맞음 | run-log 10 |
-| 과금 확인 | 12월 청구서 예상 **USD 0.00**(무료 플랜), 크레딧 US$120 중 사용 US$0.00, **17개 리전** 남은 과금 자원 0 | run-log 10·11 |
+| 정리 · 감사 · 과금 | → [정리·과금 최종 점검](#정리과금-최종-점검) | run-log 9~11 |
+
+## 만든 순서 한 장 요약
+
+`infra/cs32_network.sh` 한 번 실행으로 아래 순서대로 만들었다. 각 명령의 출력 원문은 run-log 3장, 연결 관계 조회는 3-1장.
+
+| 순서 | 만든 것 | 명령 (요지) | 결과 ID |
+| --- | --- | --- | --- |
+| 1 | VPC | `create-vpc --cidr-block 10.0.0.0/16` (+ DNS 호스트 이름 켬) | `vpc-0add29e6a7a700edf` |
+| 2 | 퍼블릭 서브넷 | `create-subnet 10.0.1.0/24 --availability-zone ap-northeast-2a` + `--map-public-ip-on-launch` | `subnet-01fbef774e7b9e3b9` |
+| 3 | 인터넷 게이트웨이 | `create-internet-gateway` → `attach-internet-gateway` | `igw-0646655abfcc664ed` |
+| 4 | 라우팅 테이블 | `create-route-table` → `create-route 0.0.0.0/0 → IGW` → `associate-route-table` (서브넷) | `rtb-066d011c4882ed119` |
+| 5 | 보안 그룹 | `create-security-group` → 80 전체, 22 내 IP `/32` | `sg-022a8a6b9c37322b8` |
+| 6 | 키 페어 | `import-key-pair` (공개 키만) | `codyssey-web-key` |
+| 7 | EC2 | `describe-images`(Ubuntu 24.04) → `run-instances t3.micro --user-data server/user-data.sh` | `i-004ca2b24608b6cf8` |
+| 8 | 고정 공인 IP | `allocate-address` → `associate-address` | `54.116.143.114` |
 
 ## 아키텍처
+
+```text
+한 줄 흐름:  인터넷 ─▶ EIP 54.116.143.114 ─▶ 인터넷 게이트웨이 ─▶ 라우팅 테이블(0.0.0.0/0) ─▶ 퍼블릭 서브넷 ─▶ 보안 그룹(80/443) ─▶ EC2 Nginx:80
+```
 
 ![architecture](docs/architecture.png)
 
@@ -65,26 +74,33 @@ AWS 서울 리전에 **네트워크부터 직접** 만들고(VPC → 퍼블릭 �
 - **관리 길**: 내 PC → SSH 22 → 보안 그룹(내 IP `/32`만 허용) → EC2. 다른 곳(CloudShell)에서는 22번 연결이 시간 초과로 막혔다.
 - **나가는 길**: EC2 → 서브넷 라우터(`default via 10.0.1.1`) → 라우팅 테이블 `0.0.0.0/0` → 인터넷 게이트웨이 → 인터넷 (`apt`, `git clone`, `curl https://example.com`)
 
-**왜 바깥 통신이 이 경로를 타나**:
-- 라우팅 테이블에는 `10.0.0.0/16 → local`과 `0.0.0.0/0 → IGW` 두 경로만 있다.
-- VPC 밖 주소는 `local`에 맞지 않으니, 나머지를 모두 받는 기본 경로 `0.0.0.0/0`을 타고 인터넷 게이트웨이로 나간다.
-- 이 경로가 없으면 EIP가 있어도 응답이 나갈 길이 없어 접속되지 않는다. 자세히는 [설계 노트 4장](docs/design-notes.md#4-라우팅--왜-바깥-통신이-00000--igw를-타나).
+### 라우팅 테이블 예시와 원리 (`rtb-066d011c4882ed119`, run-log 3-1)
+
+| 목적지 | 대상 | 상태 | 이 경로를 타는 예 |
+| --- | --- | --- | --- |
+| `10.0.0.0/16` | `local` | active | VPC 안끼리 (예: 인스턴스 → VPC DNS `10.0.0.2`) |
+| `0.0.0.0/0` | `igw-0646655abfcc664ed` | active | 그 밖의 모든 주소 (예: `example.com` 172.66.x.x, 방문자에게 보내는 응답) |
+
+- 라우터는 맞는 경로 가운데 **가장 구체적인 것**을 고른다. VPC 밖 주소는 `local`에 맞지 않으니, 나머지를 모두 받는 `0.0.0.0/0`을 타고 인터넷 게이트웨이로 나간다.
+- 이 경로가 없으면 EIP가 있어도 응답이 나갈 길이 없어 접속되지 않는다.
+- 자세히는 [설계 노트 4장](docs/design-notes.md#4-라우팅--왜-바깥-통신이-00000--igw를-타나).
 
 ## 보안 그룹 규칙 — 용도, 허용 범위, 위험
 
-| 포트 | 출발지 | 용도 | 왜 이 범위인가 | 노출 위험과 줄인 방법 |
-| --- | --- | --- | --- | --- |
-| 80 | `0.0.0.0/0` | 누구나 사이트·`/health` 보기 | 과제 목표가 "누구나 접속". 방문자 IP를 미리 알 수 없다 | 전 세계 스캔 대상이다 → 정적 파일만 제공. HTTPS를 켠 뒤로는 80을 301로 HTTPS에 보낸다 |
-| 443 (보너스) | `0.0.0.0/0` | 같은 사이트를 암호화해서 제공 | 80과 같다. 인증서 발급이 끝난 뒤에 열었다 | 80과 같은 공격면 → Let's Encrypt 자동 갱신 |
-| 22 | **내 IP `/32`** | 관리자(나)만 SSH | 관리는 한 사람, 한 곳에서만 한다 | 키가 새면 서버 권한이 넘어간다 → 키 로그인만, 개인 키는 PC에만. 다른 IP에서 막히는지 확인 |
-| 3306·그 밖 | 허용 안 함 | — | 안 쓰는 포트는 열지 않는다. 보안 그룹은 허용 목록이라 적지 않으면 막힌다 | CloudShell에서 3306 막힘 확인 |
+| 포트 | 출발지 | 용도 | 왜 이 범위인가 | 위험 (이 설정에서) | 줄인 방법 | `0.0.0.0/0`으로 열었다면 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 80 | `0.0.0.0/0` | 누구나 사이트·`/health` 보기 | 과제 목표가 "누구나 접속". 방문자 IP를 미리 알 수 없다 | **중간**: 전 세계 스캔 대상, 평문 | 정적 파일만 제공. HTTPS를 켠 뒤로는 301로 HTTPS에 보냄 | (이미 전체 — 목적상 필요) |
+| 443 (보너스) | `0.0.0.0/0` | 같은 사이트를 암호화해서 제공 | 80과 같다. 인증서 발급이 끝난 뒤에 열었다 | **중간**: 80과 같은 공격면 | Let's Encrypt 자동 갱신 | (이미 전체 — 목적상 필요) |
+| 22 | **내 IP `/32`** | 관리자(나)만 SSH | 관리는 한 사람, 한 곳에서만 한다 | **낮음**: 내 IP에서만 접속 가능 | 키 로그인만, 개인 키는 PC에만. 다른 IP에서 막히는지 확인 | **높음**: 몇 분 안에 봇의 무차별 대입, 키가 새면 어디서든 접속 |
+| 3306·그 밖 | 허용 안 함 | — | 안 쓰는 포트는 열지 않는다. 적지 않으면 막힌다 | **없음** | CloudShell에서 3306 막힘 확인 | **높음**: DB가 웹을 거치지 않고 바로 노출 |
 
-**`0.0.0.0/0`을 관리 포트(22, DB)에 열면 안 되는 이유**:
-- 봇이 몇 분 안에 찾아내 무차별 대입을 시작한다.
-- 취약점이 나오면 전 세계에서 공격받는다.
-- 키가 새면 어디서든 접속된다.
+**관리 포트를 전체에 열지 않는 대안 — 우선순위**:
+1. **특정 IP `/32`만 허용** — 가장 간단하다. 이번에 사용했다. IP가 바뀌면 다시 맞춘다.
+2. **Session Manager** — 22번을 닫고 IAM 권한으로 접속한다. IP가 자주 바뀌는 환경에 맞다.
+3. **VPN / 배스천** — 서버가 여러 대일 때 관리 통로를 하나로 모은다.
+4. **웹은 ALB 뒤로** — 인스턴스의 80은 ALB 보안 그룹에서 오는 것만 받는다. 인터넷에는 ALB만 열린다.
 
-**대안**: 내 IP `/32`(이번에 사용) → Session Manager(22번을 닫고 IAM으로 접속) → EC2 Instance Connect → 배스천·VPN. 웹은 ALB 뒤에 두고 인스턴스는 ALB 보안 그룹에서 오는 것만 받는다. 자세히는 [설계 노트 1·3장](docs/design-notes.md).
+자세히는 [설계 노트 1·3장](docs/design-notes.md).
 
 ## 보안 그룹과 IAM — 무엇을 막나
 
@@ -94,36 +110,70 @@ AWS 서울 리전에 **네트워크부터 직접** 만들고(VPC → 퍼블릭 �
 | 막혔을 때 | 연결 **시간 초과** | `AccessDenied` / `UnauthorizedOperation` |
 | 이번 예 | CloudShell에서 22번 → 시간 초과 (내 IP `/32`만 허용) | `deploy-user`로 `iam list-users` → AccessDenied, `t3.large` 실행 → 거부, 결제 콘솔 → "권한이 필요함" |
 
-**둘 다 필요한 이유**:
-- 보안 그룹만 있으면 "누가 규칙을 `0.0.0.0/0`으로 바꾸거나 서버를 지우나"를 막지 못한다.
-- IAM만 있으면 "아무나 22번에 붙어 보는 것"을 막지 못한다.
+> **한 줄 요약: 보안 그룹은 "어디서 서버에 들어오나"를, IAM은 "누가 AWS 자원을 바꾸나"를 막는다.** 보안 그룹만 있으면 규칙 자체를 바꾸는 사람을 못 막고, IAM만 있으면 인터넷에서 붙어 보는 사람을 못 막는다.
 
-## 이름·태그 규칙
+## 검증 방법과 증빙 (한곳에)
 
-모든 자원에 `Name=codyssey-web-<종류>`, `Project=codyssey-3-2` 태그를 붙였다. 생성 스크립트는 ID를 `~/codyssey32.env`에 남기고, 조회·정리 스크립트가 그 파일을 읽는다.
+**선택: A(브라우저)와 B(`/health`) 둘 다.** 같은 시각(2026-12-26 10:50:04 UTC), 같은 주소에 대해 curl 출력과 Edge 캡처를 한 쌍씩 남겼다.
 
-추적 순서: **태그로 찾기 → env 파일의 ID와 대조 → CloudTrail에서 만든 기록과 지운 기록 짝 맞추기 → 전 리전 재조회**. [설계 노트 5장](docs/design-notes.md#5-이름태그-규칙과-추적-방법)
+| 방법 | 어디서 | 주소 | 응답 (curl) | 캡처 | 원문 |
+| --- | --- | --- | --- | --- | --- |
+| A. 브라우저 | 내 PC (집 인터넷) | `http://54.116.143.114/` | `HTTP/1.1 200 OK`, 9638 bytes | [base-site.png](docs/images/base-site.png) | run-log 6-1 |
+| B. `/health` | 내 PC (집 인터넷) | `http://54.116.143.114/health` | `200`, `{"status":"ok",...}` | [base-health.png](docs/images/base-health.png) | run-log 6-1 |
+| 다른 망 | CloudShell (`3.39.223.88`) | `/`, `/health` | `200` / `{"status":"ok"}` | — | run-log 6-2 |
+| 막힘 확인 | CloudShell | 22, 3306 | 연결 시간 초과 (`exit 124`) | — | run-log 6-2 |
+| 안쪽 | 인스턴스 (SSH) | `localhost`, `example.com` | `200` / `200` | — | run-log 5 |
+| (보너스) HTTPS | 내 PC | `https://54-116-143-114.sslip.io/` | `HTTP/2 200`, http→`301` | [https-site.png](docs/images/https-site.png) · [https-health.png](docs/images/https-health.png) | run-log 7 |
+| (보너스) Docker | 내 PC | `http://54.116.143.114/` | `Server: nginx/1.27.5`, `nginx-in-docker` | [docker-site.png](docs/images/docker-site.png) · [docker-health.png](docs/images/docker-health.png) | run-log 8 |
+
+| A. 브라우저 (`/`) | B. `/health` |
+| --- | --- |
+| ![외부 브라우저 접속](docs/images/base-site.png) | ![/health](docs/images/base-health.png) |
+
+## 이름·태그 규칙 (한 표)
+
+| 자원 | `Name` 태그 | `Project` 태그 | `~/codyssey32.env` 키 | 이번 ID |
+| --- | --- | --- | --- | --- |
+| VPC | `codyssey-web-vpc` | `codyssey-3-2` | `VPC` | `vpc-0add29e6a7a700edf` |
+| 서브넷 | `codyssey-web-public-a` | `codyssey-3-2` | `SUBNET` | `subnet-01fbef774e7b9e3b9` |
+| 인터넷 게이트웨이 | `codyssey-web-igw` | `codyssey-3-2` | `IGW` | `igw-0646655abfcc664ed` |
+| 라우팅 테이블 | `codyssey-web-public-rt` | `codyssey-3-2` | `RTB`, `ASSOC` | `rtb-066d011c4882ed119` |
+| 보안 그룹 | `codyssey-web-sg` | `codyssey-3-2` | `SG` | `sg-022a8a6b9c37322b8` |
+| 키 페어 | `codyssey-web-key` | `codyssey-3-2` | `KEY` | `codyssey-web-key` |
+| EC2 | `codyssey-web-ec2` | `codyssey-3-2` | `IID` | `i-004ca2b24608b6cf8` |
+| EBS | `codyssey-web-root` | `codyssey-3-2` | `VOL` | `vol-00289b5cd809e8a39` |
+| EIP | `codyssey-web-eip` | `codyssey-3-2` | `EIPALLOC`, `EIPASSOC`, `IP` | `eipalloc-0bda67518cdd27245` |
+
+추적 순서: **태그로 찾기 → env 파일의 ID와 대조 → CloudTrail에서 만든 기록과 지운 기록 짝 맞추기 → 전 리전 재조회**.
 
 ## 사용자가 늘어나면 (확장 설계)
 
-| 병목 | 해소 |
-| --- | --- |
-| t3.micro 한 대 (버스트 CPU, 1GiB 메모리) | **Auto Scaling 그룹** (최소 2·최대 4, 평균 CPU 50% 목표). 시작 템플릿에 지금의 `user-data.sh`를 그대로 쓴다 |
-| 가용 영역 한 곳 | 서브넷을 2a·2c 두 곳에 두고 나눠 배치 |
-| EIP 하나 = 서버 하나 | **ALB**를 고정 진입점으로(ACM 인증서). 헬스 체크는 이미 만든 `/health` |
-| 80번을 한 프로세스만 씀 | ALB 대상 그룹을 교체하는 방식으로 무중단 배포 |
-| 정적 파일도 서버가 직접 보냄 | S3 + CloudFront로 옮기면 서버 부하가 없다 |
+| 병목 | 왜 막히나 | 해소책 | 구성 요소 · 설정값 |
+| --- | --- | --- | --- |
+| 서버 한 대 | t3.micro: 버스트 CPU(크레딧), 1GiB 메모리 | 같은 서버를 여러 대로 늘린다 | **Auto Scaling 그룹** 최소 2·최대 4, 평균 CPU 50% 목표. 시작 템플릿 = 지금의 `user-data.sh` |
+| 가용 영역 한 곳 | 2a 장애 = 사이트 중단 | 두 영역에 나눠 둔다 | 서브넷 2a·2c |
+| 진입점 = EIP 하나 | 서버를 바꾸면 주소도 바뀐다 | 고정 진입점을 로드 밸런서로 | **ALB** (DNS 이름, ACM 인증서), 헬스 체크 `GET /health` → 200 |
+| 80번 단일 프로세스 | 새 버전과 기존 버전을 동시에 띄울 수 없다 | 대상 그룹을 바꿔 무중단 배포 | ALB 대상 그룹 교체 |
+| 서버가 인터넷에 직접 노출 | 공격면이 서버마다 생긴다 | 서버는 안쪽으로 | 프라이빗 서브넷 + 보안 그룹 "80 ← ALB 보안 그룹만" + NAT(밖으로) + Session Manager(관리) |
+| 정적 파일도 서버가 보냄 | 요청마다 서버 자원을 쓴다 | 캐시로 분산 | S3 + CloudFront (+ WAF) |
 
-인스턴스는 프라이빗 서브넷에 두고, 보안 그룹은 "80 ← ALB 보안 그룹만"으로 바꾼다. 관리는 Session Manager로 한다. ALB와 NAT는 켜 둔 시간만큼 과금되므로 이번에는 설계만 했다. [설계 노트 6장](docs/design-notes.md#6-사용자가-늘어나면--병목과-해소-방법)
+ALB와 NAT는 켜 둔 시간만큼 과금되므로 이번에는 설계만 했다. 구성도는 [설계 노트 6장](docs/design-notes.md#6-사용자가-늘어나면--병목과-해소-방법).
 
-## 과금 추적
+## 정리·과금 최종 점검
 
-- **결제 화면** (root, 2026-12-26 20:20 KST): 12월 청구서 예상 총합계 **USD 0.00**("무료 플랜 계정에는 요금이 청구되지 않음"). 크레딧 **US$120.00** 중 사용 **US$0.00**.
-  - 크레딧 사용액은 약 24시간마다 갱신된다. 그래서 오늘 사용량은 다음 날 크레딧 화면에서 다시 본다.
-- **의심 자원 조회**: 17개 리전 전체에서 인스턴스·볼륨·EIP·NAT·스냅샷·로드 밸런서·기본 외 VPC가 **모두 0**이다.
-- **감사 기록**: CloudTrail로 만든 것마다 지운 기록이 있는지 확인했다.
+삭제 순서: **EIP → EC2(+EBS) → 키 페어 → 보안 그룹 → 라우팅 테이블 → IGW → 서브넷 → VPC** (의존 관계 역순)
 
-자세히는 [cleanup-checklist 3-1장](docs/cleanup-checklist.md#3-1-과금-추적--확인-결과와-의심-자원-목록), run-log 10·11장.
+| 점검 | 방법 | 결과 |
+| --- | --- | --- |
+| ✅ 실습 자원 정리 | `cs32_cleanup.sh` 뒤 재조회 (run-log 9) | EC2 `terminated`, EBS·EIP·키·IGW·VPC **0**, 기본 VPC만 남음 |
+| ✅ 만든 것 ↔ 지운 것 | CloudTrail 쓰기 호출 (run-log 10) | 만들기 15건마다 정리 호출이 짝으로 있음 |
+| ✅ 권한 검증 | CloudTrail 거부 기록 (run-log 10) | 쓰기 30건 모두 성공, 거부는 정책 밖 동작뿐 |
+| ✅ 의심 자원 (과금될 수 있는 것) | 17개 리전: 인스턴스·볼륨·EIP·NAT·스냅샷·LB·기본 외 VPC (run-log 10) | **모두 0** |
+| ✅ 청구서 | root 결제 화면, 2026-12-26 20:20 KST (run-log 11) | 12월 예상 총합계 **USD 0.00** (무료 플랜) |
+| ✅ 크레딧 | root 크레딧 화면 (run-log 11) | US$120.00 중 사용 **US$0.00** |
+| ⏳ 다음 날 재확인 | 크레딧은 약 24시간마다 갱신 | 오늘 약 15분 사용량이 반영됐는지 "사용된 총 금액" 다시 보기 |
+
+자세한 표는 [cleanup-checklist](docs/cleanup-checklist.md).
 
 ## 보너스 화면
 
