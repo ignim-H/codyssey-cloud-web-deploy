@@ -148,3 +148,52 @@ $ git commit -m Docs: README 결과 요약·바깥 접속 캡처·아키텍처·
 [main 60feea5] Docs: README 결과 요약·바깥 접속 캡처·아키텍처·보너스 화면·재현 방법
  1 file changed, 72 insertions(+), 1 deletion(-)
 
+$ git add docs/git_workflow.log
+
+$ git commit -m Docs: Git 작업 기록(git_workflow.log)
+[main f857d1d] Docs: Git 작업 기록(git_workflow.log)
+ 1 file changed, 150 insertions(+)
+ create mode 100644 docs/git_workflow.log
+
+$ git push origin main
+To https://github.com/ignim-H/codyssey-cloud-web-deploy.git
+   2412ecb..f857d1d  main -> main
+
+$ git add -- infra/cs32_audit.sh
+
+$ git commit -m Feat: 사후 점검 스크립트 - CloudTrail 감사 기록 + 전 리전 남은 과금 자원 조회
+[main 9fc6b3e] Feat: 사후 점검 스크립트 - CloudTrail 감사 기록 + 전 리전 남은 과금 자원 조회
+ 1 file changed, 28 insertions(+)
+ create mode 100644 infra/cs32_audit.sh
+
+$ git add -- docs/design-notes.md
+
+$ git commit -m Docs: 설계 노트 - 포트별 허용 근거·위험, 보안 그룹 vs IAM, 0.0.0.0/0 위험과 대안, 라우팅 원리, 태그 규칙, 확장 설계
+[main b44a651] Docs: 설계 노트 - 포트별 허용 근거·위험, 보안 그룹 vs IAM, 0.0.0.0/0 위험과 대안, 라우팅 원리, 태그 규칙, 확장 설계
+ 1 file changed, 120 insertions(+)
+ create mode 100644 docs/design-notes.md
+
+$ git add -- docs/run-log.md
+
+$ git commit -m Docs: 실행 기록 보완 - 연결 관계 요약, 인스턴스 안 확인 항목별 분리, 캡처↔curl 대응, CloudTrail 감사(10장)·결제 확인(11장)
+[main 3b1fc73] Docs: 실행 기록 보완 - 연결 관계 요약, 인스턴스 안 확인 항목별 분리, 캡처↔curl 대응, CloudTrail 감사(10장)·결제 확인(11장)
+ 1 file changed, 188 insertions(+)
+
+$ git add -- docs/troubleshooting.md
+
+$ git commit -m Docs: 트러블슈팅 보완 - 단계별 명령, 바깥 접속 점검 순서(8단계), 권한 요구 분석→정책→감사 로그 검증
+[main 94a16ae] Docs: 트러블슈팅 보완 - 단계별 명령, 바깥 접속 점검 순서(8단계), 권한 요구 분석→정책→감사 로그 검증
+ 1 file changed, 64 insertions(+), 7 deletions(-)
+
+$ git add -- docs/cleanup-checklist.md
+
+$ git commit -m Docs: 정리 체크리스트 보완 - 번호를 삭제 순서와 맞춤, 결제 화면 확인 결과, 의심 자원 목록(전 리전 0)
+[main cfb3ea7] Docs: 정리 체크리스트 보완 - 번호를 삭제 순서와 맞춤, 결제 화면 확인 결과, 의심 자원 목록(전 리전 0)
+ 1 file changed, 47 insertions(+), 12 deletions(-)
+
+$ git add -- README.md
+
+$ git commit -m Docs: README 보완 - 보안 그룹 규칙 근거·위험, SG vs IAM, 0.0.0.0/0 대안, 라우팅 설명, 태그 규칙, 확장 설계, 과금 추적
+[main 0144390] Docs: README 보완 - 보안 그룹 규칙 근거·위험, SG vs IAM, 0.0.0.0/0 대안, 라우팅 설명, 태그 규칙, 확장 설계, 과금 추적
+ 1 file changed, 76 insertions(+), 7 deletions(-)
+
