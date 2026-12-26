@@ -4,6 +4,7 @@ TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-m
 md() { curl -s -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/$1"; }
 c() { echo "\$ $*"; eval "$@"; echo; }
 c hostname
+echo "\$ echo \$SSH_CLIENT   # 이 SSH 접속의 출발지 공인 IP (통신사 공유 IP 확인용)"; echo "$SSH_CLIENT"; echo
 echo "\$ (메타데이터) instance-id / local-ipv4 / public-ipv4 / subnet"; md instance-id; echo; md local-ipv4; echo; md public-ipv4; echo
 MAC=$(md mac); md "network/interfaces/macs/$MAC/subnet-id"; echo; md "network/interfaces/macs/$MAC/vpc-id"; echo; echo
 c "ip -4 addr show scope global | grep inet"
