@@ -18,6 +18,9 @@
 | 10:51~10:53 | (보너스) HTTPS: sslip.io + Let's Encrypt | `https://54-116-143-114.sslip.io` **200**, http→**301** | 7 |
 | 10:53 | (보너스) Docker: 같은 사이트를 컨테이너로 | `nginx-in-docker` **200** | 8 |
 | 10:56 | 정리 (EIP→EC2→키→SG→라우팅→IGW→서브넷→VPC) → 재조회 | 남은 자원 0 | 9 |
+| 11:17 | deploy-user 로 결제 콘솔 열기 (일부러) | "권한이 필요함" — 결제 권한 없음 | 11 |
+| 11:19~11:21 | root 로 결제 화면 확인: 청구서·크레딧·프리 티어 | 예상 총합계 **USD 0.00**, 크레딧 US$120 사용 0 | 11 |
+| 11:24 | root CloudShell: CloudTrail 감사 기록 + **전 리전** 남은 자원 조회 (`infra/cs32_audit.sh`) | 만든 것 15건 ↔ 지운 것 짝 맞음, 거부 기록 확인, 17개 리전 모두 0 | 10 |
 
 ## 1. 최소 권한 IAM 준비 (root, CloudShell)
 
@@ -166,6 +169,18 @@ IP=54.116.143.114
 - EC2 는 `--user-data file://server/user-data.sh` 로 첫 부팅 때 Nginx 설치·포트폴리오 배포·`/health` 설정까지 자동으로 한다 (SSH 로 손으로 설치하지 않음).
 - HTTPS 인증서가 도메인(=IP)에 묶이므로 **Elastic IP** 를 붙였다 (재시작해도 주소 유지).
 
+생성 직후 조회(3-1)로 확인한 **연결 관계 한 줄 요약**:
+
+```text
+vpc-0add29e6a7a700edf (10.0.0.0/16)
+ ├─ igw-0646655abfcc664ed            VPC 에 연결 (attachment State: available)
+ ├─ rtb-066d011c4882ed119            0.0.0.0/0 → igw-0646655abfcc664ed, 10.0.0.0/16 → local
+ │    └─ rtbassoc-07ff69a3bc8512280  ↔ subnet-01fbef774e7b9e3b9
+ └─ subnet-01fbef774e7b9e3b9 (10.0.1.0/24, 2a, 공인 IP 자동)
+      └─ i-004ca2b24608b6cf8 (10.0.1.216) ── sg-022a8a6b9c37322b8 ── EIP 54.116.143.114 (eipassoc-08c049124ef83787f)
+           └─ vol-00289b5cd809e8a39 (gp3 8GiB, DeleteOnTermination)
+```
+
 ### 3-1. 만든 자원 조회 (연결 관계·생성 시각)
 
 ```text
@@ -313,6 +328,10 @@ $ aws ec2 describe-security-group-rules (인바운드)
 
 ## 5. 인스턴스 안에서 확인 (내 PC → SSH, `server/verify_inside.sh`)
 
+한 번의 SSH 실행 출력이다. 원문 순서 그대로 두고, 읽기 쉽게 **접속 → 네트워크 → 서비스 → 포트 → 응답**으로 나눴다.
+
+### 5-1. SSH 접속 확인 (누가, 어디로 들어왔나)
+
 ```text
 $ ssh -i ~/.ssh/codyssey-web-key ubuntu@54.116.143.114 'bash -s' < server/verify_inside.sh
 $ hostname
@@ -327,7 +346,11 @@ i-004ca2b24608b6cf8
 54.116.143.114
 subnet-01fbef774e7b9e3b9
 vpc-0add29e6a7a700edf
+```
 
+### 5-2. 네트워크 · 바깥으로 나가기 (라우팅 → DNS → `curl https://example.com`)
+
+```text
 $ ip -4 addr show scope global | grep inet
     inet 10.0.1.216/24 metric 100 brd 10.0.1.255 scope global dynamic ens5
 
@@ -351,7 +374,11 @@ date: Sat, 26 Dec 2026 10:49:27 GMT
 content-type: text/html; charset=utf-8
 server: cloudflare
 last-modified: Wed, 23 Dec 2026 16:49:07 GMT
+```
 
+### 5-3. 서비스 상태 (user-data 완료, Nginx 실행·자동 시작)
+
+```text
 $ tail -n 2 /var/log/codyssey-user-data.log
 + echo 'USER-DATA DONE 2026-12-26T10:44:58Z'
 USER-DATA DONE 2026-12-26T10:44:58Z
@@ -359,13 +386,21 @@ USER-DATA DONE 2026-12-26T10:44:58Z
 $ systemctl is-active nginx; systemctl is-enabled nginx
 active
 enabled
+```
 
+### 5-4. 포트 (누가 어느 포트에서 기다리나)
+
+```text
 $ sudo ss -tlnp | grep -E ':(80|443|22) '
 LISTEN 0      4096         0.0.0.0:22        0.0.0.0:*    users:(("sshd",pid=1713,fd=3),("systemd",pid=1,fd=188))                        
 LISTEN 0      511          0.0.0.0:80        0.0.0.0:*    users:(("nginx",pid=1686,fd=5),("nginx",pid=1685,fd=5),("nginx",pid=1469,fd=5))
 LISTEN 0      4096            [::]:22           [::]:*    users:(("sshd",pid=1713,fd=4),("systemd",pid=1,fd=189))                        
 LISTEN 0      511             [::]:80           [::]:*    users:(("nginx",pid=1686,fd=6),("nginx",pid=1685,fd=6),("nginx",pid=1469,fd=6))
+```
 
+### 5-5. 웹 응답 (`curl localhost`, `/health`, 제목)
+
+```text
 $ curl -sI http://localhost
 HTTP/1.1 200 OK
 Server: nginx/1.24.0 (Ubuntu)
@@ -434,6 +469,15 @@ Cache-Control: no-store
 
 ![외부 브라우저 접속](images/base-site.png)
 ![/health](images/base-health.png)
+
+**선택한 확인 방법: A(브라우저)와 B(`/health`) 둘 다.** 같은 시각, 같은 주소를 curl 출력과 Edge 캡처로 한 쌍씩 남겼다.
+
+| 확인 | 주소 | curl 출력 (위 블록) | 브라우저 캡처 |
+| --- | --- | --- | --- |
+| A. 사이트 | `http://54.116.143.114/` | `HTTP/1.1 200 OK`, `Content-Length: 9638` (10:50:04) | `images/base-site.png` |
+| B. 상태 확인 | `http://54.116.143.114/health` | `HTTP/1.1 200 OK`, `{"status":"ok",...}` (10:50:04) | `images/base-health.png` |
+| (보너스) HTTPS | `https://54-116-143-114.sslip.io/` | 7장 `HTTP/2 200` | `images/https-site.png`, `images/https-health.png` |
+| (보너스) Docker | `http://54.116.143.114/` | 8장 `Server: nginx/1.27.5` | `images/docker-site.png`, `images/docker-health.png` |
 
 ### 6-2. CloudShell (AWS 쪽, 우리 집이 아닌 공인 IP)에서
 
@@ -742,3 +786,147 @@ $ aws ec2 describe-vpcs --query 'Vpcs[].{Id:VpcId,Default:IsDefault}'   # 남은
 ```
 
 의존 관계 **역순**(EIP → 인스턴스 → 키 페어 → 보안 그룹 → 라우팅 테이블 → IGW → 서브넷 → VPC)으로 지웠고, 재조회에서 인스턴스 `terminated`, 볼륨·EIP·키 페어·IGW·VPC(태그 기준) 모두 `0`, 남은 VPC 는 계정 기본 VPC 하나뿐이다. 자원별 표는 `cleanup-checklist.md`.
+
+## 10. 사후 감사 — CloudTrail 기록과 전 리전 재조회 (root, CloudShell `infra/cs32_audit.sh`)
+
+정리가 끝난 뒤 **"누가 무엇을 했고, 무엇이 거부됐고, 남은 것이 정말 없는지"**를 계정 기록으로 다시 확인했다.
+- CloudTrail **이벤트 기록**(기본 90일 보관, 별도 설정·비용 없음)에서 `deploy-user`의 오늘 호출을 서울·버지니아 두 리전에서 모았다. IAM·S3처럼 전역 서비스와 콘솔 호출은 버지니아(us-east-1)에 기록된다.
+- `deploy-user`에는 CloudTrail 읽기 권한이 없어서(최소 권한) 조회는 root로 했다.
+- 시각은 UTC다. 한국 시간은 +9시간.
+
+```text
+$ bash ~/cs32_audit.sh 2026-12-26 2>&1 | tee ~/audit32.log
+== events: 137
+
+== denied calls (errorCode)
+2026-12-26T10:40:10Z	us-east-1	freetier	GetAccountPlanState	AccessDenied
+2026-12-26T10:40:10Z	us-east-1	health	DescribeEventAggregates	AccessDenied
+2026-12-26T10:40:10Z	us-east-1	health	DescribeEventAggregates	AccessDenied
+2026-12-26T10:40:10Z	us-east-1	health	DescribeEventAggregates	AccessDenied
+2026-12-26T10:40:10Z	us-east-1	uxc	GetAccountColor	AccessDenied
+2026-12-26T10:40:12Z	us-east-1	notifications	ListManagedNotificationEvents	AccessDenied
+2026-12-26T10:40:21Z	ap-northeast-2	notifications	ListNotificationHubs	AccessDenied
+2026-12-26T10:40:21Z	us-east-1	freetier	GetAccountPlanState	AccessDenied
+2026-12-26T10:40:21Z	us-east-1	notifications	ListManagedNotificationEvents	AccessDenied
+2026-12-26T10:40:21Z	us-east-1	uxc	GetAccountColor	AccessDenied
+2026-12-26T10:40:58Z	us-east-1	iam	ListUsers	AccessDenied
+2026-12-26T10:40:59Z	ap-northeast-2	s3	ListBuckets	AccessDenied
+2026-12-26T10:41:02Z	us-east-1	ec2	DescribeVpcs	Client.UnauthorizedOperation
+2026-12-26T10:41:04Z	ap-northeast-2	ec2	RunInstances	Client.UnauthorizedOperation
+2026-12-26T10:42:21Z	us-east-1	notifications	ListManagedNotificationEvents	AccessDenied
+2026-12-26T10:44:15Z	us-east-1	uxc	GetAccountColor	AccessDenied
+2026-12-26T10:44:16Z	ap-northeast-2	notifications	ListNotificationHubs	AccessDenied
+2026-12-26T10:44:16Z	us-east-1	freetier	GetAccountPlanState	AccessDenied
+2026-12-26T10:44:16Z	us-east-1	notifications	ListManagedNotificationEvents	AccessDenied
+2026-12-26T10:46:16Z	us-east-1	notifications	ListManagedNotificationEvents	AccessDenied
+2026-12-26T10:56:47Z	ap-northeast-2	ec2	DescribeVolumes	Client.InvalidVolume.NotFound
+2026-12-26T11:17:10Z	us-east-1	billingconsole	GetAccountInformation	AccessDenied
+2026-12-26T11:17:15Z	us-east-1	ec2	DescribeRegions	Client.UnauthorizedOperation
+2026-12-26T11:17:15Z	us-east-1	organizations	ListOutboundResponsibilityTransfers	AWSOrganizationsNotInUseException
+2026-12-26T11:17:17Z	us-east-1	freetier	GetAccountPlanState	AccessDenied
+2026-12-26T11:17:17Z	us-east-1	uxc	GetAccountColor	AccessDenied
+2026-12-26T11:17:20Z	us-east-1	notifications	ListManagedNotificationEvents	AccessDenied
+2026-12-26T11:17:20Z	us-east-1	notifications	ListNotificationHubs	AccessDenied
+
+== write calls (create/modify/delete, no reads)      ← CloudShell 세션 동작은 빼고 표시
+2026-12-26T10:41:43Z	ec2	CreateVpc
+2026-12-26T10:41:44Z	ec2	ModifyVpcAttribute
+2026-12-26T10:41:46Z	ec2	CreateSubnet
+2026-12-26T10:41:47Z	ec2	ModifySubnetAttribute
+2026-12-26T10:41:48Z	ec2	CreateInternetGateway
+2026-12-26T10:41:49Z	ec2	AttachInternetGateway
+2026-12-26T10:41:50Z	ec2	CreateRouteTable
+2026-12-26T10:41:51Z	ec2	CreateRoute
+2026-12-26T10:41:52Z	ec2	AssociateRouteTable
+2026-12-26T10:41:53Z	ec2	CreateSecurityGroup
+2026-12-26T10:41:55Z	ec2	AuthorizeSecurityGroupIngress
+2026-12-26T10:41:56Z	ec2	ImportKeyPair
+2026-12-26T10:41:59Z	ec2	RunInstances
+2026-12-26T10:42:16Z	ec2	AllocateAddress
+2026-12-26T10:42:18Z	ec2	AssociateAddress
+2026-12-26T10:48:02Z	ec2	AuthorizeSecurityGroupIngress
+2026-12-26T10:49:12Z	ec2	RevokeSecurityGroupIngress
+2026-12-26T10:49:14Z	ec2	AuthorizeSecurityGroupIngress
+2026-12-26T10:52:21Z	ec2	AuthorizeSecurityGroupIngress
+2026-12-26T10:56:02Z	ec2	DisassociateAddress
+2026-12-26T10:56:03Z	ec2	ReleaseAddress
+2026-12-26T10:56:05Z	ec2	TerminateInstances
+2026-12-26T10:56:37Z	ec2	DeleteKeyPair
+2026-12-26T10:56:38Z	ec2	DeleteSecurityGroup
+2026-12-26T10:56:39Z	ec2	DisassociateRouteTable
+2026-12-26T10:56:41Z	ec2	DeleteRouteTable
+2026-12-26T10:56:42Z	ec2	DetachInternetGateway
+2026-12-26T10:56:43Z	ec2	DeleteInternetGateway
+2026-12-26T10:56:44Z	ec2	DeleteSubnet
+2026-12-26T10:56:45Z	ec2	DeleteVpc
+
+== remaining resources in every region
+ap-south-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+eu-north-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+eu-west-3 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+eu-west-2 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+eu-west-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+ap-northeast-3 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+ap-northeast-2 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+ap-northeast-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+ca-central-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+sa-east-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+ap-southeast-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+ap-southeast-2 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+eu-central-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+us-east-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+us-east-2 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+us-west-1 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+us-west-2 inst=0 vol=0 eip=0 nat=0 snap=0 lb=0 vpc_nondefault=0
+== regions not all zero:
+(none)
+```
+
+**읽는 법**
+
+| 기록 | 의미 |
+| --- | --- |
+| 10:40:58~10:41:04 `iam ListUsers`·`s3 ListBuckets`·us-east-1 `DescribeVpcs`·`RunInstances`(t3.large) 거부 | 2장의 **일부러 한 거부 시험 4건**이 계정 기록에도 그대로 남았다 |
+| `freetier`·`health`·`notifications`·`uxc`·`billingconsole` 거부 | 콘솔을 열 때 화면이 자동으로 부르는 API다. 결제·알림·상태 정보 권한이 없어서 거부됐다. 작업에는 영향 없음 (= 정책에 없는 것은 모두 막힘) |
+| 11:17:15 us-east-1 `DescribeRegions` 거부 | 콘솔이 리전 목록을 버지니아에 물었다. 서울 리전 조건 때문에 거부 |
+| 10:56:47 `DescribeVolumes` `InvalidVolume.NotFound` | 권한 문제가 아니다. 정리 후 "볼륨이 정말 없는지" 조회한 결과(9장)가 기록된 것 |
+| 쓰기 호출 15건(만들기) ↔ 정리 호출 | 만든 것마다 지운 기록이 있다: VPC↔DeleteVpc, Subnet↔DeleteSubnet, IGW Create/Attach↔Detach/Delete, RouteTable Create/Associate↔Disassociate/Delete, SG↔DeleteSecurityGroup, KeyPair↔DeleteKeyPair, RunInstances↔TerminateInstances, Allocate/AssociateAddress↔Disassociate/ReleaseAddress |
+| 10:48~10:52 SG 규칙 4건 | 진단용 임시 `/16` 추가 → 임시·예전 규칙 회수(Revoke 1회) → 새 `/32` 추가 → 443 추가 (troubleshooting 1·3) |
+| 전 리전 재조회 | 17개 리전 모두 인스턴스·볼륨·EIP·NAT·스냅샷·로드 밸런서·기본 외 VPC **0** → 과금될 자원이 남지 않았다 |
+
+## 11. 결제 확인 (root, Billing 콘솔)
+
+먼저 `deploy-user`로 결제 콘솔을 열어 보았다(11:17 UTC). **최소 권한이라 열리지 않는다.**
+
+```text
+[deploy-user] https://us-east-1.console.aws.amazon.com/billing/home
+권한이 필요함.
+이 계정의 결제 정보에 대한 액세스 권한이 없습니다. 도움이 필요한 경우 AWS 관리자에게 문의하십시오. ...
+```
+
+root로 같은 화면을 확인했다 (2026-12-26 20:19~20:21 KST, 화면 원문 발췌):
+
+```text
+[결제 대시보드]  AWS 요약: 데이터 없음 / 가장 높은 비용: 데이터 없음
+
+[청구서]  결제 기간: 2026년 12월 (12월 1일 - 2026년 12월 31일)
+무료 플랜 계정에는 요금이 청구되지 않음
+크레딧은 무료 플랜 비용을 충당합니다. 무료 플랜 기간이 만료되거나 크레딧이 모두 소진되면 AWS 서비스 무료 이용이 종료됩니다.
+예상 총합계: USD 0.00 / 총 결제 수 0 / 계정별 요금: 데이터 없음
+
+[크레딧]
+Estimated amounts update approximately every 24 hours; total amounts update when your monthly invoice is finalized.
+Total available credit US$120.00 / 사용된 총 금액 US$0.00 / 총 예상 잔여 금액 US$120.00
+  Explore AWS: Launch an instance using EC2   US$20.00   2026.12.26 ~ 2027.12.24   Active   사용 US$0.00
+  AWS Free Tier                               US$100.00  2026.12.24 ~ 2027.12.24   Active   사용 US$0.00
+
+[Free 티어]  이번 달 현재까지 사용 중인 0 서비스 오퍼 / 한도 초과 0
+프리 티어 한도를 초과하는 사용량은 크레딧 잔고를 사용합니다($120.00 남음)
+```
+
+| 확인 | 결과 |
+| --- | --- |
+| 이번 달 청구 예상액 | **USD 0.00** (무료 플랜 계정 — 요금 청구 없음, 비용은 크레딧에서 차감) |
+| 크레딧 | US$120.00 중 사용 US$0.00 |
+| 반영 시점 | 화면 안내대로 사용량은 **약 24시간마다** 갱신된다. 오늘(10:41~10:56 UTC) 쓴 t3.micro·EIP·EBS 약 15분, 3-1의 사용량은 아직 반영 전일 수 있다. 다음 날 크레딧 화면에서 "사용된 총 금액"을 다시 확인한다 |
+| 의심 자원 | 10장 전 리전 재조회 결과 **없음** (인스턴스·볼륨·EIP·NAT·스냅샷·LB·VPC 모두 0). 남은 것은 무료인 IAM 사용자·정책과 계정 기본 VPC뿐 |
